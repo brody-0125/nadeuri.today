@@ -4,43 +4,48 @@ const PAGE_SIZE = 1000;
 const MAX_PAGES = 10;
 const SERVICE_NAME = "SeoulMetroFaciInfo";
 
-let cachedRows = null;
+let cachedCollection;
 
 /**
- * Fetch all rows from SeoulMetroFaciInfo with pagination.
- * Results are cached for the lifetime of the process so multiple
- * collectors can share one fetch.
+ * All consumers in one collector run see the same complete rows or the same
+ * failure. The next scheduled process starts a new collection.
  */
-export async function fetchAllFacilities(apiKey) {
-  if (cachedRows) return cachedRows;
+export function fetchAllFacilities(apiKey) {
+  cachedCollection ??= collectPages(apiKey);
+  return cachedCollection;
+}
 
+async function collectPages(apiKey) {
   const allRows = [];
-  let start = 1;
-
+  let expectedTotal;
   for (let page = 0; page < MAX_PAGES; page++) {
+    const start = page * PAGE_SIZE + 1;
     const end = start + PAGE_SIZE - 1;
     const url = `http://openapi.seoul.go.kr:8088/${apiKey}/json/${SERVICE_NAME}/${start}/${end}/`;
+    const fail = (reason) => ({
+      error: true,
+      message: `${SERVICE_NAME} rows ${start}-${end}: ${reason}`,
+    });
     const raw = await fetchApi(url, { apiKey });
+    if (raw?.error) return fail(raw.message);
 
-    if (raw.error) {
-      if (allRows.length > 0) break; // partial data is better than none
-      return { error: true, message: raw.message };
-    }
+    const result = raw?.[SERVICE_NAME];
+    if (result?.RESULT?.CODE !== "INFO-000") return fail("missing or unsuccessful API result");
 
-    const result = raw[SERVICE_NAME];
-    if (!result) break;
+    const total = result.list_total_count;
+    if (!Number.isSafeInteger(total) || total < 0) return fail("invalid total row count");
+    if (total > MAX_PAGES * PAGE_SIZE) return fail(`total ${total} exceeds pagination limit`);
+    expectedTotal ??= total;
+    if (total !== expectedTotal) return fail(`total changed from ${expectedTotal} to ${total}`);
 
-    const rows = result.row || [];
+    const rows = result.row;
+    const expectedRows = Math.min(PAGE_SIZE, expectedTotal - allRows.length);
+    if (!Array.isArray(rows)) return fail("missing or invalid row array");
+    if (rows.length !== expectedRows) return fail(`expected ${expectedRows} rows, received ${rows.length}`);
     allRows.push(...rows);
-
-    const totalCount = result.list_total_count || 0;
-    if (end >= totalCount || rows.length < PAGE_SIZE) break;
-
-    start += PAGE_SIZE;
+    if (allRows.length === expectedTotal) return allRows;
   }
-
-  cachedRows = allRows;
-  return allRows;
+  return { error: true, message: `${SERVICE_NAME}: pagination limit reached before completion` };
 }
 
 /**

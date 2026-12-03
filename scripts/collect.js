@@ -84,6 +84,11 @@ async function main() {
     try {
       console.log(`Collecting ${name}...`);
       const result = await collect(apiKey);
+      if (result?.error) {
+        console.error(`  ERROR collecting ${name}: ${result.error}`);
+        errors.push({ name, error: result.error });
+        continue;
+      }
 
       // Validate: skip if data looks empty/invalid
       if (!isValidCollection(result)) {
