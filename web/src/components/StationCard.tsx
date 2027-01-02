@@ -32,6 +32,25 @@ const FACILITY_TYPES: FacilityType[] = [
   'safety_board',
 ];
 
+const STATUS_STYLES = {
+  fault: {
+    pill: 'border-status-fault-border bg-status-fault-bg text-status-fault',
+    dot: 'animate-pulse bg-status-fault',
+  },
+  maintenance: {
+    pill: 'border-status-maintenance-border bg-status-maintenance-bg text-status-maintenance',
+    dot: 'bg-status-maintenance',
+  },
+  operating: {
+    pill: 'border-status-operating-border bg-status-operating-bg text-status-operating',
+    dot: 'bg-status-operating',
+  },
+  unknown: {
+    pill: 'border-status-unknown-border bg-status-unknown-bg text-status-unknown',
+    dot: 'bg-status-unknown',
+  },
+};
+
 export default function StationCard({ station, status, compact = false }: StationCardProps) {
   const t = useTranslations('stationCard');
   const tHome = useTranslations('home');
@@ -40,23 +59,15 @@ export default function StationCard({ station, status, compact = false }: Statio
   const displayName = useStationName(station);
   const subtitle = getStationSubtitle(station, locale);
 
-  const faultCount = status
-    ? FACILITY_TYPES.reduce(
-        (acc, type) =>
-          acc + (status.facilities[type]?.filter((f) => f.status === 'FAULT').length ?? 0),
-        0
-      )
-    : 0;
-
-  const maintCount = status
-    ? FACILITY_TYPES.reduce(
-        (acc, type) =>
-          acc + (status.facilities[type]?.filter((f) => f.status === 'MAINTENANCE').length ?? 0),
-        0
-      )
-    : 0;
-
-  const hasIssue = faultCount > 0 || maintCount > 0;
+  const facilities = FACILITY_TYPES.flatMap((type) => status?.facilities[type] ?? []);
+  const faultCount = facilities.filter((facility) => facility.status === 'FAULT').length;
+  const maintCount = facilities.filter((facility) => facility.status === 'MAINTENANCE').length;
+  const allOperating = facilities.length > 0 && facilities.every((facility) => facility.status === 'OPERATING');
+  const statusKind = faultCount > 0 ? 'fault' : maintCount > 0 ? 'maintenance' : allOperating ? 'operating' : 'unknown';
+  const statusLabel = statusKind === 'fault' ? t('faultCount', { count: faultCount })
+    : statusKind === 'maintenance' ? t('maintCount', { count: maintCount })
+    : statusKind === 'operating' ? t('allOperating') : t('noInfo');
+  const { pill, dot } = STATUS_STYLES[statusKind];
 
   return (
     <Link
@@ -64,7 +75,7 @@ export default function StationCard({ station, status, compact = false }: Statio
       className="block group"
     >
       <article
-        aria-label={`${displayName} ${station.lines.map(l => tHome('lineN', { line: l })).join('·')}, ${hasIssue ? (faultCount > 0 ? t('faultCount', { count: faultCount }) : t('maintCount', { count: maintCount })) : t('allOperating')}`}
+        aria-label={`${displayName} ${station.lines.map(l => tHome('lineN', { line: l })).join('·')}, ${statusLabel}`}
         className={`flex items-center justify-between rounded-lg border border-border bg-surface transition-all hover:border-border-strong hover:shadow-paper ${
           compact ? 'gap-3 px-4 py-3' : 'flex-col gap-4 p-5 sm:flex-row sm:items-center'
         } ${
@@ -112,32 +123,10 @@ export default function StationCard({ station, status, compact = false }: Statio
 
         {/* Status Pill + Actions */}
         <div className={`flex items-center gap-2 ${compact ? '' : 'flex-col items-start sm:items-end gap-2'}`}>
-          {status ? (
-            hasIssue ? (
-              <div className={`inline-flex items-center gap-1.5 rounded-full border border-status-fault-border bg-status-fault-bg ${
-                compact ? 'px-2.5 py-1' : 'px-3 py-1.5'
-              }`}>
-                <span className={`${compact ? 'h-1.5 w-1.5' : 'h-2 w-2'} animate-pulse rounded-full bg-status-fault`} />
-                <span className={`font-mono font-medium text-status-fault ${compact ? 'text-xs' : 'text-sm'}`}>
-                  {faultCount > 0 ? t('faultCount', { count: faultCount }) : t('maintCount', { count: maintCount })}
-                </span>
-              </div>
-            ) : (
-              <div className={`inline-flex items-center gap-1.5 rounded-full border border-status-operating-border bg-status-operating-bg ${
-                compact ? 'px-2.5 py-1' : 'px-3 py-1.5'
-              }`}>
-                <span className={`${compact ? 'h-1.5 w-1.5' : 'h-2 w-2'} rounded-full bg-status-operating`} />
-                <span className={`font-mono font-medium text-status-operating ${compact ? 'text-xs' : 'text-sm'}`}>{t('allOperating')}</span>
-              </div>
-            )
-          ) : (
-            <div className={`inline-flex items-center gap-1.5 rounded-full border border-status-unknown-border bg-status-unknown-bg ${
-              compact ? 'px-2.5 py-1' : 'px-3 py-1.5'
-            }`}>
-              <span className={`${compact ? 'h-1.5 w-1.5' : 'h-2 w-2'} rounded-full bg-status-unknown`} />
-              <span className={`font-mono font-medium text-status-unknown ${compact ? 'text-xs' : 'text-sm'}`}>{t('noInfo')}</span>
-            </div>
-          )}
+          <div className={`inline-flex items-center gap-1.5 rounded-full border ${pill} ${compact ? 'px-2.5 py-1' : 'px-3 py-1.5'}`}>
+            <span aria-hidden="true" className={`${compact ? 'h-1.5 w-1.5' : 'h-2 w-2'} rounded-full ${dot}`} />
+            <span className={`font-mono font-medium ${compact ? 'text-xs' : 'text-sm'}`}>{statusLabel}</span>
+          </div>
 
           {!compact && (
             <div className="flex gap-3 text-xs text-text-secondary">
